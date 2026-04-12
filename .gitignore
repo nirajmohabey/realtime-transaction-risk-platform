@@ -1,0 +1,10 @@
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+streaming/checkpoint/
+.pip_deps/
+outputs/alerts_stream.json
+outputs/aggregated_metrics.json

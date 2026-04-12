@@ -1,0 +1,180 @@
+# Real-Time Transaction Risk Platform
+
+## 1. Executive summary
+
+This repository is a **reference implementation** of a **real-time decision pipeline** for **payment- and session-style risk**: events are published to **Kafka**, aggregated in **event time** with **Spark Structured Streaming** (watermarked windows), scored by a **config-driven rules engine**, and written to **Cassandra** plus **local JSON sinks** for inspection. **Apache Airflow** triggers **bounded** ingestion batches only; **continuous** load runs in a separate **producer** container.
+
+The goal is to show how **streaming semantics**, **orchestration boundaries**, and **explicit decision logic** fit together—the sort of system you can defend in a senior data / platform interview. It is **not** a hardened production deployment.
+
+## 2. Problem definition
+
+Operations and trust-and-safety teams need **timely, explainable** signals when short-horizon behavior diverges from baseline: **velocity spikes**, **large single transactions**, or **concentrated spend** in a window. For each **user** and each **completed event-time window**, the pipeline answers: **alert**, **investigate**, or **normal**.
+
+Data is **synthetic** but **structured** so windows, watermarks, and rules behave like a real stream—without claiming calibrated fraud detection on live traffic.
+
+## 3. Architecture overview
+
+Logical flow (Docker Compose provides the runtime):
+
+```text
+┌──────────────────────┐     ┌────────────────┐     ┌─────────────────────────────┐
+│ Producer (continuous)│     │ Kafka          │     │ Spark Structured Streaming   │
+│ Airflow (batch only) │────▶│ topic (config) │────▶│ windows + rule scoring       │
+└──────────────────────┘     └────────────────┘     └──────────────┬──────────────┘
+                                                                 │
+                                                                 ▼
+                    ┌────────────────────────────────────────────────────────────┐
+                    │ Sinks                                                       │
+                    │ • Cassandra: window_decisions, alert_records (see platform) │
+                    │ • outputs/alerts_stream.json (NDJSON, one record per line)    │
+                    │ • outputs/aggregated_metrics.json (single JSON document)    │
+                    └────────────────────────────────────────────────────────────┘
+```
+
+**Compose services** (subset): Zookeeper, Kafka broker, Schema Registry, Confluent Control Center (Kafka UI), Spark master/worker, Cassandra, optional Postgres + Airflow. **Service name for Cassandra is `cassandra`** (matches `CASSANDRA_HOST` in the streaming container).
+
+**Configuration of names** (topic, keyspace, table names, Spark coordinates) lives in **`configs/platform.yaml`**. **Windowing, watermark, and scoring** live in **`configs/thresholds.yaml`**. **Producer behavior and Airflow batch sizes** live in **`configs/producer.yaml`**.
+
+## 4. Data flow (end-to-end)
+
+1. **Ingestion** (`producer/`): builds JSON events: `user_id`, `event_ts` (Unix seconds, float), `event_type`, `device_id`, `geo`, `amount`. **Seeded RNG** and YAML-tuned mixture of normal traffic and **injected** burst / tail-amount patterns (`configs/producer.yaml`).
+2. **Kafka**: append-only log; topic default `risk_events` (overridable via env / platform config).
+3. **Spark**: parse JSON → **event-time** column → **watermark** + **tumbling windows** → per `(user_id, window)` metrics: `event_count`, `sum_amount`, `max_amount`.
+4. **Decision engine** (`decision_engine/risk_scorer.py`): **additive score**, capped; **threshold → action** mapping (same file, broadcast config on the cluster).
+5. **Sinks**: every completed window row to **`window_decisions`**; **ALERT** / **INVESTIGATE** rows also to **`alert_records`** and to the **NDJSON** alerts file; **aggregated_metrics.json** updated each micro-batch on the Spark driver.
+
+Malformed JSON **silently drops** rows at parse time (no dead-letter path in this repo).
+
+## 5. Streaming logic
+
+- **Event-time** is taken from the payload (`event_ts`), not from processing time.
+- **Watermark** and **window duration / slide** are defined in **`configs/thresholds.yaml`** (defaults: 90s lateness, 5-minute tumbling windows).
+- **Stateful aggregation**: Spark maintains window state; **late** events within the watermark update aggregates; when the engine **closes** a window per policy, the stream emits rows in **`append`** output mode (see Spark docs for windowed aggregation + watermark).
+- **Starting offsets** default to **`latest`** in code; the Compose stack sets **`earliest`** for `risk-streaming` so a cold start can replay from the log tail policy you choose—tune via `KAFKA_STARTING_OFFSETS`.
+
+## 6. Decision system
+
+**Score** (additive, upper cap `score_max`):
+
+| Signal | Condition | Adds (weight key in YAML) |
+|--------|-----------|----------------------------|
+| Burst | `event_count > max_events_per_window` | `burst_score_weight` |
+| Single txn | `max_amount > amount_high` | `amount_score_weight` |
+| Window spend | `sum_amount > sum_amount_high` | `sum_score_weight` |
+
+**Actions** (mutually exclusive):
+
+| Condition | Action |
+|-----------|--------|
+| `score >= alert_min_score` | `ALERT` |
+| `score >= investigate_min_score` | `INVESTIGATE` |
+| else | `NORMAL` |
+
+**Invariant** (enforced at stream driver startup): `investigate_min_score <= alert_min_score`.
+
+Full numbers are in **`configs/thresholds.yaml`**; do not hardcode them in application logic.
+
+## 7. Outputs and metrics
+
+**`outputs/alerts_stream.json`** — **newline-delimited JSON**. Each line is one object, for example:
+
+```json
+{"schema_version":"1.0","kind":"risk_platform.alert","streaming_batch_id":3,"user_id":"u-00012","window_start":"...","window_end":"...","event_count":31,"sum_amount":1200.0,"max_amount":9200.0,"risk_score":75,"action":"ALERT"}
+```
+
+**`outputs/aggregated_metrics.json`** — single JSON document, rewritten each micro-batch:
+
+```json
+{
+  "schema_version": "1.0",
+  "kind": "risk_platform.aggregated_metrics",
+  "streaming": { "watermark": "...", "window_duration": "...", "window_slide": "...", "output_mode": "append" },
+  "counters": {
+    "batches_total": 0,
+    "window_rows_total": 0,
+    "action_alerts": 0,
+    "action_investigate": 0,
+    "action_normal": 0,
+    "events_in_windows": 0,
+    "last_batch_processing_ms": null,
+    "updated_at_unix": null,
+    "action_distribution_cumulative": {},
+    "alert_rate": 0.0
+  }
+}
+```
+
+**Interpretation**
+
+- **`last_batch_processing_ms`**: driver-side **foreachBatch** wall time (Cassandra + file I/O + small Spark actions)—**not** end-to-end latency from event occurrence to decision.
+- **`alert_rate`**: cumulative \((\text{ALERT}+\text{INVESTIGATE}) / \text{window_rows_total}\) over the job lifetime for this driver process.
+
+Structured **application logs** use the `risk_platform.streaming` logger (e.g. `foreach_batch_done ...`).
+
+## 8. Airflow
+
+DAG **`risk_platform_scheduled_ingest`** calls **`emit_batch`** once per schedule tick—**no** long-running loops inside the task. Schedule cron is read from **`configs/producer.yaml`** at DAG import time. Continuous volume is still expected from **`risk-producer`**.
+
+## 9. Runbook
+
+**Prerequisites**: Docker with **Compose v2+** (`service_completed_successfully` is used for one-shot schema init).
+
+**One command (Bash)** — from the repository root:
+
+```bash
+bash scripts/compose_up_core.sh
+```
+
+**Equivalent Compose** (explicit service list):
+
+```bash
+docker compose up -d zookeeper broker schema-registry cassandra spark-master spark-worker cassandra-init risk-producer risk-streaming
+```
+
+**Optional Airflow**:
+
+```bash
+docker compose up -d postgres webserver scheduler
+```
+
+**UIs (defaults)**  
+
+- Control Center: `http://localhost:9021`  
+- Airflow: `http://localhost:8080` (default admin user is created in `script/entrypoint.sh`—**change or disable outside a throwaway VM**).  
+- Spark master UI: `http://localhost:9090`
+
+**Host-only producer** (Kafka on `localhost:9092`):
+
+```bash
+pip install kafka-python pyyaml
+export PYTHONPATH=$(pwd)   # or set PYTHONPATH on Windows to the repo root
+python -m producer.main --bootstrap-server localhost:9092 --mode count --count 5000
+```
+
+The **reference** streaming path is the **`risk-streaming`** service (Spark + driver config aligned to Compose networking).
+
+## 10. Repository layout
+
+| Path | Role |
+|------|------|
+| `configs/` | YAML: platform IDs, thresholds, producer + Airflow defaults (`configs/__init__.py` loaders) |
+| `producer/` | Synthetic events + Kafka I/O |
+| `streaming/` | Spark Structured Streaming job |
+| `decision_engine/` | Pure scoring (also shipped to executors via `addPyFile`) |
+| `storage/` | Cassandra DDL (**must** match `configs/platform.yaml`) |
+| `scripts/` | `run_streaming.sh` (PyYAML bootstrap + `spark-submit`), `compose_up_core.sh` |
+| `dags/` | Airflow DAG |
+| `outputs/` | Generated files (JSON bodies gitignored; directory retained) |
+
+## 11. Limitations (explicit)
+
+- **Synthetic data**; rules are **not** tuned to real fraud base rates or cost-sensitive thresholds.
+- **Rule-based** only (no online ML); transparency trades off optimality.
+- **Single broker**, **Cassandra RF=1**, **no TLS/auth** between components—appropriate for **local** demonstration, not a security posture.
+- **Driver-local** metrics/alerts files are **not** HA; replacing them with durable object storage and exactly-once delivery would be a separate design.
+- **No** Schema Registry enforcement in the Spark path; invalid JSON is dropped.
+- **Metrics and log timings** are **diagnostic**, not contractual SLOs.
+
+---
+
+Infrastructure behavior (Kafka, Spark, Cassandra, Airflow) follows vendor documentation. Application logic and structure are maintained as part of this repository.

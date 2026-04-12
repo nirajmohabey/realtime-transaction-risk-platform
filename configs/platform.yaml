@@ -1,0 +1,23 @@
+# Infrastructure identifiers and Spark driver settings.
+# Cassandra keyspace MUST match storage/cassandra_schema.cql.
+
+kafka:
+  topic: risk_events
+
+cassandra:
+  keyspace: risk_platform
+  tables:
+    windows: window_decisions
+    alerts: alert_records
+
+spark:
+  app_name: RiskPlatformStreaming
+  shuffle_partitions: 8
+  packages:
+    kafka: "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0"
+    cassandra: "com.datastax.spark:spark-cassandra-connector_2.12:3.5.0"
+
+outputs:
+  # alerts_stream.json: newline-delimited JSON (one decision object per line)
+  alerts_ndjson: alerts_stream.json
+  metrics_json: aggregated_metrics.json

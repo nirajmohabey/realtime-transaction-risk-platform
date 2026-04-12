@@ -1,0 +1,34 @@
+# Synthetic load and CLI defaults. Environment-specific bootstrap servers override paths here.
+
+kafka:
+  topic: risk_events
+  bootstrap_server_docker: broker:29092
+  bootstrap_server_local: localhost:9092
+
+generator:
+  seed: 42
+  base_users: 500
+  anomaly_user_fraction: 0.08
+  burst_probability: 0.12
+  mega_amount_probability: 0.06
+  geo_skew_normal:
+    - US
+    - US
+    - US
+    - CA
+    - GB
+    - DE
+    - IN
+
+continuous:
+  events_per_sec: 35.0
+  batch_size: 200
+
+cli:
+  mode: continuous
+  count_mode_events: 10000
+
+airflow:
+  batch_event_count: 3000
+  batch_users: 600
+  schedule_cron: "*/15 * * * *"

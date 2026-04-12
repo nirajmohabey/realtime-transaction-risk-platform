@@ -1,0 +1,4 @@
+# Airflow + orchestration (match apache/airflow:2.6.0-python3.9 image)
+apache-airflow[postgres]==2.6.0
+kafka-python==2.0.2
+PyYAML==6.0.1

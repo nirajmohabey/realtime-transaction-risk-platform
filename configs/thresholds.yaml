@@ -1,0 +1,28 @@
+# Risk scoring and event-time windowing. Tune without code changes.
+# Per (user_id, event-time window): Spark computes event_count, sum_amount, max_amount.
+
+window:
+  duration: "5 minutes"
+  slide: "5 minutes"          # tumbling; same as duration
+watermark: "90 seconds"       # lateness bound for event-time
+
+rules:
+  # Event burst: many distinct signals in one window
+  max_events_per_window: 25
+  burst_score_weight: 40
+
+  # Single-transaction amount anomaly (simulated currency units)
+  amount_high: 8000.0
+  amount_score_weight: 35
+
+  # Aggregate spend in window
+  sum_amount_high: 15000.0
+  sum_score_weight: 25
+
+  # Floor / ceiling for reported score
+  score_max: 100
+
+actions:
+  alert_min_score: 70
+  investigate_min_score: 40
+  # below investigate_min_score => NORMAL

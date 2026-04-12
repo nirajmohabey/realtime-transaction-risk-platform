@@ -1,0 +1,11 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+RUN pip install --no-cache-dir "kafka-python>=2.0.2" "pyyaml>=6.0"
+
+COPY producer /app/producer
+COPY configs /app/configs
+
+ENV PYTHONPATH=/app
+
+CMD ["python", "-m", "producer.main", "--bootstrap-server", "broker:29092", "--mode", "continuous"]

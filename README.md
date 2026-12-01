@@ -2,7 +2,7 @@
 
 ## 1. Executive summary
 
-This repository is a **reference implementation** of a **real-time decision pipeline** for **payment- and session-style risk**: events are published to **Kafka**, aggregated in **event time** with **Spark Structured Streaming** (watermarked windows), scored by a **config-driven rules engine**, and written to **Cassandra** plus **local JSON sinks** for inspection. **Apache Airflow** triggers **bounded** ingestion batches only; **continuous** load runs in a separate **producer** container.
+A Kafka producer sends payment and session events to Spark. Spark groups them by event time, applies risk rules, and writes results to Cassandra and local JSON files. Airflow runs bounded batches.
 
 The goal is to show how **streaming semantics**, **orchestration boundaries**, and **explicit decision logic** fit together—the sort of system you can defend in a senior data / platform interview. It is **not** a hardened production deployment.
 

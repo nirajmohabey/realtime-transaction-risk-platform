@@ -3,6 +3,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
+if [[ ! -f .env ]]; then
+  python3 scripts/setup_local.py
+fi
 docker compose up -d \
   zookeeper broker schema-registry \
   cassandra spark-master spark-worker \

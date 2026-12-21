@@ -15,7 +15,10 @@ from collections import defaultdict
 from typing import Any, Dict
 
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import col, count, from_json, from_unixtime, max as spark_max, sum as spark_sum, udf, window
+from pyspark.sql.functions import (
+    col, count, current_timestamp, from_json, from_unixtime, max as spark_max,
+    sum as spark_sum, udf, when, window,
+)
 from pyspark.sql.types import DoubleType, IntegerType, StringType, StructField, StructType
 
 PLATFORM_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -23,6 +26,7 @@ if PLATFORM_ROOT not in sys.path:
     sys.path.insert(0, PLATFORM_ROOT)
 
 from configs import load_platform
+from streaming.event_limits import valid_event
 
 from decision_engine.risk_scorer import load_thresholds  # noqa: E402
 
@@ -123,11 +127,19 @@ def main() -> None:
         .load()
     )
 
+    # Kafka timestampType 1 is broker LogAppendTime. Never trust producer
+    # CreateTime on older topics. Use the micro-batch clock for those records.
+    received = when(col("timestampType") == 1, col("timestamp")).otherwise(current_timestamp())
     parsed = (
-        raw.select(from_json(col("value").cast("string"), event_schema).alias("d"))
-        .select("d.*")
+        raw.select(
+            from_json(col("value").cast("string"), event_schema).alias("d"),
+            received.cast("double").alias("received_seconds"),
+        )
+        .select("d.*", "received_seconds")
+        .filter(col("user_id").isNotNull() & valid_event(
+            col("amount"), col("event_ts"), col("received_seconds"), thresholds["input_limits"]
+        ))
         .withColumn("event_ts", from_unixtime(col("event_ts")).cast("timestamp"))
-        .filter(col("user_id").isNotNull() & col("event_ts").isNotNull())
     )
 
     windowed = (

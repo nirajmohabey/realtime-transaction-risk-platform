@@ -6,6 +6,11 @@ window:
   slide: "5 minutes"          # tumbling; same as duration
 watermark: "90 seconds"       # lateness bound for event-time
 
+input_limits:
+  max_amount: 50000.0         # matches the synthetic payment generator
+  max_age_seconds: 90
+  max_lead_seconds: 5         # allow short bursts and modest clock skew
+
 rules:
   # Event burst: many distinct signals in one window
   max_events_per_window: 25

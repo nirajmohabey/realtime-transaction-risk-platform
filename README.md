@@ -117,7 +117,10 @@ DAG **`risk_platform_scheduled_ingest`** calls **`emit_batch`** once per schedul
 
 ## 9. Runbook
 
-**Prerequisites**: Docker with **Compose v2+** (`service_completed_successfully` is used for one-shot schema init).
+Use Python 3 and Docker Compose v2+ on a trusted development host. Only local
+clients can reach the published ports. ZooKeeper, Cassandra, Spark RPC and
+PostgreSQL have no host ports. Internal clients and local producers are trusted.
+Use authenticated, encrypted services before sharing this stack across hosts.
 
 **One command (Bash)** — from the repository root:
 
@@ -128,6 +131,7 @@ bash scripts/compose_up_core.sh
 **Equivalent Compose** (explicit service list):
 
 ```bash
+python3 scripts/setup_local.py  # once per fresh deployment
 docker compose up -d zookeeper broker schema-registry cassandra spark-master spark-worker cassandra-init risk-producer risk-streaming
 ```
 
@@ -135,12 +139,30 @@ docker compose up -d zookeeper broker schema-registry cassandra spark-master spa
 
 ```bash
 docker compose up -d postgres webserver scheduler
+# Once the webserver is ready, enter a unique password at the prompt.
+docker compose exec webserver airflow users create --username operator --firstname Local --lastname Operator --role Admin --email operator@example.com
 ```
+
+The helper creates a private, ignored `.env` with distinct random hex values.
+The Bash launcher runs it on first use. Keep this file and rendered Compose
+configuration private. PostgreSQL initialization runs only on new volumes.
+For existing deployments, back up data, rotate the database and signing secrets,
+move Airflow to a non-superuser login as in `script/init-airflow.sql`, and
+disable or reset any old administrator account before restarting.
+
+The stream discards missing or non-finite values and amounts outside 0–50,000
+before aggregation. It checks event time against broker append time (or the
+micro-batch clock for older producer-timestamped records). The default range
+is 90 seconds behind through 5 seconds ahead. See `configs/thresholds.yaml`.
+If an old watermark is already invalid, stop the query and preserve the checkpoint.
+Replay verified broker-timestamped data into separate outputs with a new checkpoint,
+then reconcile results before resuming. Older producer-timestamped records outside
+the current time bounds need a separate trusted backfill.
 
 **UIs (defaults)**  
 
 - Control Center: `http://localhost:9021`  
-- Airflow: `http://localhost:8080` (default admin user is created in `script/entrypoint.sh`—**change or disable outside a throwaway VM**).  
+- Airflow: `http://localhost:8080` (create your own account as shown above).
 - Spark master UI: `http://localhost:9090`
 
 **Host-only producer** (Kafka on `localhost:9092`):

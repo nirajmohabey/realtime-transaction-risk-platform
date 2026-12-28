@@ -43,11 +43,15 @@ def emit_batch(
     seed: int,
     users: int,
 ) -> int:
+    if count < 0 or users <= 0:
+        raise ValueError("count must be nonnegative and users must be positive")
     gen_yaml = load_producer()["generator"]
     cfg = _generator_from_yaml(gen_yaml, seed=seed, users=users)
     producer = make_producer(bootstrap_server)
-    gen = event_stream(cfg, max_events=count)
-    return send_events(producer, topic, gen)
+    try:
+        return send_events(producer, topic, event_stream(cfg, max_events=count))
+    finally:
+        producer.close(timeout=10)
 
 
 def main() -> None:
@@ -68,7 +72,7 @@ def main() -> None:
         args.seed,
         args.users,
     )
-    logger.info("batch_emit_complete events=%s topic=%s", n, args.topic)
+    logger.info("batch_emit_complete delivered=%s topic=%s", n, args.topic)
 
 
 if __name__ == "__main__":

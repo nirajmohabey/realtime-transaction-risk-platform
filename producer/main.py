@@ -69,6 +69,9 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=int(cont["batch_size"]))
     args = p.parse_args()
 
+    if args.count < 0 or args.batch_size <= 0 or args.events_per_sec <= 0 or args.users <= 0:
+        p.error("count must be nonnegative and batch size, rate and users must be positive")
+
     cfg = GeneratorConfig(
         seed=args.seed,
         base_users=args.users,
@@ -78,27 +81,30 @@ def main() -> None:
         geo_skew_normal=list(base_gen.geo_skew_normal),
     )
     producer = make_producer(args.bootstrap_server)
-    interval = max(0.001, args.batch_size / max(0.001, args.events_per_sec))
+    try:
+        interval = max(0.001, args.batch_size / max(0.001, args.events_per_sec))
 
-    if args.mode == "count":
-        gen = event_stream(cfg, max_events=args.count)
-        sent = send_events(producer, args.topic, gen)
-        logger.info("emit_finished mode=count sent=%s topic=%s", sent, args.topic)
-        return
+        if args.mode == "count":
+            gen = event_stream(cfg, max_events=args.count)
+            sent = send_events(producer, args.topic, gen)
+            logger.info("emit_finished mode=count delivered=%s topic=%s", sent, args.topic)
+            return
 
-    logger.info(
-        "emit_start mode=continuous target_eps=%s batch_size=%s topic=%s",
-        args.events_per_sec,
-        args.batch_size,
-        args.topic,
-    )
-    it = event_stream(cfg, max_events=None)
-    while True:
-        batch = list(islice(it, args.batch_size))
-        if not batch:
-            break
-        send_events(producer, args.topic, batch)
-        time.sleep(interval)
+        logger.info(
+            "emit_start mode=continuous target_eps=%s batch_size=%s topic=%s",
+            args.events_per_sec,
+            args.batch_size,
+            args.topic,
+        )
+        it = event_stream(cfg, max_events=None)
+        while True:
+            batch = list(islice(it, args.batch_size))
+            if not batch:
+                break
+            send_events(producer, args.topic, batch)
+            time.sleep(interval)
+    finally:
+        producer.close(timeout=10)
 
 
 if __name__ == "__main__":

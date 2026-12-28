@@ -200,3 +200,11 @@ The **reference** streaming path is the **`risk-streaming`** service (Spark + dr
 ---
 
 Infrastructure behavior (Kafka, Spark, Cassandra, Airflow) follows vendor documentation. Application logic and structure are maintained as part of this repository.
+
+### Kafka delivery and retries
+
+The producer requests all in-sync replica acknowledgments and checks each future after flushing up to 500 records at a time. Logs count attempted records, acknowledged deliveries, known failures and unconfirmed outcomes. A timeout can leave delivery unknown. A successful count reflects broker acknowledgments only. It does not confirm downstream processing by Spark or Cassandra.
+
+The first incomplete chunk stops the run after all its futures have been checked. The CLI exits unsuccessfully and Airflow receives a task failure. Earlier chunks may have reached Kafka. Replaying an entire batch can therefore duplicate events. The producer does not automatically replay a partially delivered chunk.
+
+Run the offline checks with Python 3.11 and `python -m pip install kafka-python==2.0.2 PyYAML==6.0.1 pytest`, then `python -m pytest -q`. No broker is needed.

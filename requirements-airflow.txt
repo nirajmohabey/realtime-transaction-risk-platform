@@ -1,0 +1,2 @@
+# Added to the apache/airflow image, which already includes PyYAML.
+kafka-python==2.3.2

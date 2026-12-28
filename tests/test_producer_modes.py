@@ -31,7 +31,7 @@ def test_pinned_client_resolves_only_after_flush():
 
     def flush(timeout):
         assert timeout > 0
-        results[0].success((1, 0, 0))
+        results[0].success((1, 0, None))  # offset, timestamp, no per-record errors
         results[1].failure(RuntimeError("rejected"))
         # The last record is still pending when flush times out.
         raise TimeoutError

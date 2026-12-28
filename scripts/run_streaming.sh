@@ -14,7 +14,7 @@ export PYTHONPATH="${ROOT}/.pip_deps:${ROOT}"
 
 SPARK_PKGS=$("${PY}" -c 'import yaml; from pathlib import Path; p=Path("configs/platform.yaml"); d=yaml.safe_load(p.read_text(encoding="utf-8")); pk=d["spark"]["packages"]; print(pk["kafka"]+","+pk["cassandra"])')
 
-exec /opt/bitnami/spark/bin/spark-submit \
+exec "${SPARK_HOME:-/opt/spark}/bin/spark-submit" \
   --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" \
   --deploy-mode client \
   --packages "${SPARK_PKGS}" \

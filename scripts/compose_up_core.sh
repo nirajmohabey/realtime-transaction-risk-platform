@@ -11,4 +11,4 @@ docker compose up -d \
   cassandra spark-master spark-worker \
   cassandra-init \
   risk-producer risk-streaming
-printf "\nCore stack is up. Optional Airflow: docker compose up -d postgres webserver scheduler\n"
+printf "\nCore stack is up. Optional Airflow: docker compose up -d api-server dag-processor scheduler\n"

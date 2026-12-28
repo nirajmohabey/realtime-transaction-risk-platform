@@ -24,11 +24,11 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, Tuple
 
-import yaml
-
 
 def load_thresholds(path: str | None = None) -> Dict[str, Any]:
     """Load thresholds from YAML (driver only). Path may be overridden via RISK_THRESHOLDS_PATH."""
+    import yaml  # Spark workers import this module but do not have PyYAML.
+
     cfg_path = path or os.environ.get(
         "RISK_THRESHOLDS_PATH",
         os.path.join(os.path.dirname(__file__), "..", "configs", "thresholds.yaml"),

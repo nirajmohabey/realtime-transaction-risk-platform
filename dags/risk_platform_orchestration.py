@@ -8,8 +8,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from airflow import DAG
-from airflow.operators.python import PythonOperator
+from airflow.providers.standard.operators.python import PythonOperator
+from airflow.sdk import DAG
 
 PLATFORM = Path("/opt/airflow/platform")
 if str(PLATFORM) not in sys.path:
@@ -42,13 +42,14 @@ def emit_ingest_batch(**context) -> None:
 default_args = {
     "owner": "risk-platform",
     "start_date": datetime(2026, 1, 1),
-    "catchup": False,
 }
 
 with DAG(
     dag_id="risk_platform_scheduled_ingest",
     default_args=default_args,
-    schedule_interval=_SCHEDULE_CRON,
+    schedule=_SCHEDULE_CRON,
+    # Belongs to the DAG. In default_args it is ignored and every past run is queued.
+    catchup=False,
     tags=["risk", "kafka", "ingest"],
     description="Bounded synthetic event batches to Kafka (orchestration-only)",
 ) as dag:

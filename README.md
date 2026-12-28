@@ -122,6 +122,12 @@ clients can reach the published ports. ZooKeeper, Cassandra, Spark RPC and
 PostgreSQL have no host ports. Internal clients and local producers are trusted.
 Use authenticated, encrypted services before sharing this stack across hosts.
 
+**Upgrading an older checkout**: Airflow moved from 2.6 to 3.4 and PostgreSQL from
+14 to 17. The metadata database holds only local run history, so start it fresh.
+`docker compose down -v --remove-orphans` deletes that history and the local Kafka
+and Cassandra data. Then move the old `.env` aside and run `scripts/setup_local.py`
+again. It now also creates `AIRFLOW_JWT_SECRET`.
+
 **One command (Bash)** — from the repository root:
 
 ```bash
@@ -138,9 +144,9 @@ docker compose up -d zookeeper broker schema-registry cassandra spark-master spa
 **Optional Airflow**:
 
 ```bash
-docker compose up -d postgres webserver scheduler
-# Once the webserver is ready, enter a unique password at the prompt.
-docker compose exec webserver airflow users create --username operator --firstname Local --lastname Operator --role Admin --email operator@example.com
+docker compose up -d --wait api-server dag-processor scheduler
+# Enter a unique password at the prompt.
+docker compose exec api-server airflow users create --username operator --firstname Local --lastname Operator --role Admin --email operator@example.com
 ```
 
 The helper creates a private, ignored `.env` with distinct random hex values.

@@ -50,6 +50,8 @@ def score_window(
         score += int(rules["burst_score_weight"])
     if max_amount > rules["amount_high"]:
         score += int(rules["amount_score_weight"])
+    if max_amount > rules.get("amount_extreme", float("inf")):
+        score += int(rules["amount_extreme_score_weight"])
     if sum_amount > rules["sum_amount_high"]:
         score += int(rules["sum_score_weight"])
     cap = int(rules.get("score_max", 100))

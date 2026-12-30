@@ -18,7 +18,11 @@ rules:
 
   # Single-transaction amount anomaly (simulated currency units)
   amount_high: 8000.0
-  amount_score_weight: 35
+  amount_score_weight: 40       # enough for INVESTIGATE by itself
+
+  # Very large single transaction. Added to the weight above, so it is an ALERT by itself.
+  amount_extreme: 20000.0
+  amount_extreme_score_weight: 30
 
   # Aggregate spend in window
   sum_amount_high: 15000.0

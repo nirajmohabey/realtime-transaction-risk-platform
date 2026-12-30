@@ -60,6 +60,7 @@ Malformed JSON **silently drops** rows at parse time (no dead-letter path in thi
 |--------|-----------|----------------------------|
 | Burst | `event_count > max_events_per_window` | `burst_score_weight` |
 | Single txn | `max_amount > amount_high` | `amount_score_weight` |
+| Very large txn | `max_amount > amount_extreme` | `amount_extreme_score_weight`, added to the row above |
 | Window spend | `sum_amount > sum_amount_high` | `sum_score_weight` |
 
 **Actions** (mutually exclusive):
